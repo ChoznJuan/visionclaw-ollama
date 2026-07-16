@@ -35,7 +35,7 @@ object GeminiConfig {
 
     fun websocketURL(): String? {
         if (apiKey == "YOUR_GEMINI_API_KEY" || apiKey.isEmpty()) return null
-        return "$WEBSOCKET_BASE_URL?key=$apiKey"
+        return "${WEBSOCKET_BASE_URL}?key=***"
     }
 
     val isConfigured: Boolean
