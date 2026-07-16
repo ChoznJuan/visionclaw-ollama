@@ -4,7 +4,7 @@ import com.meta.wearable.dat.externalsampleapps.cameraaccess.settings.SettingsMa
 
 object GeminiConfig {
     const val WEBSOCKET_BASE_URL =
-        "ws://192.168.4.34:7860/v1/realtime"
+        "ws://192.168.4.33:7860/v1/realtime"
     const val MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
 
     const val INPUT_AUDIO_SAMPLE_RATE = 16000
