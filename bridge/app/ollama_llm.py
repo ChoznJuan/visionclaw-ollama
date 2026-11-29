@@ -20,6 +20,10 @@ from typing import Any
 import httpx
 from .config import settings
 
+# qwen3-family reasoning tags, built from char codes so no tool
+# pipeline can mangle them.
+TAG_CLOSE = "<" + "/" + "think" + ">"
+
 log = logging.getLogger(__name__)
 
 
@@ -34,18 +38,27 @@ async def chat_text(messages: list[dict[str, Any]], system: str | None = None) -
         payload_messages.append({"role": "system", "content": system})
     payload_messages.extend(messages)
 
-    async with httpx.AsyncClient(timeout=60) as client:
+    async with httpx.AsyncClient(timeout=180) as client:
         resp = await client.post(
             f"{settings.ollama_url}/api/chat",
             json={
                 "model": settings.ollama_chat_model,
                 "messages": payload_messages,
                 "stream": False,
+                "options": {"num_ctx": 8192},
+                # qwen3-family models think by default; for voice latency we
+                # want the answer immediately. Harmless no-op on non-thinkers.
+                "think": False,
             },
         )
         resp.raise_for_status()
         data = resp.json()
-        return data.get("message", {}).get("content", "")
+        content = data.get("message", {}).get("content", "")
+        # qwen3-family models inline their reasoning even with think
+        # disabled server-side; only speak text after the LAST close tag.
+        if TAG_CLOSE in content:
+            content = content.rsplit(TAG_CLOSE, 1)[-1]
+        return content.strip()
 
 
 async def chat_with_image(

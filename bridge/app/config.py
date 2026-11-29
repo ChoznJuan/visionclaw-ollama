@@ -22,11 +22,15 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     # Use local models for real-time. Cloud models (qwen3.5:397b-cloud) are
     # too slow for the spike (60s+ timeouts) and would tank the voice latency.
-    ollama_chat_model: str = "hoangquan456/qwen3-nothink:4b"  # local, fast
+    ollama_chat_model: str = "qwen3:4b"  # local, fast
     ollama_vision_model: str = "llava:7b"  # for images
     speaches_url: str = "http://192.168.4.12:8000"
+    # 2026-11-29: Speaches (v0.7+) is STT/realtime-only, so TTS moved to
+    # Kokoro-FastAPI (OpenAI-compatible /v1/audio/speech on localhost:8011).
+    speaches_url_local: str = "http://localhost:8010"
+    tts_url: str = "http://localhost:8011"
     speaches_stt_model: str = "Systran/faster-whisper-base"  # fast, accurate enough
-    speaches_tts_model: str = "hexgrad/Kokoro-82M"  # local neural TTS, low latency
+    speaches_tts_model: str = "kokoro"  # Kokoro-82M via kokoro-fastapi
     openclaw_gateway_url: str = "http://localhost:18789"
 
     # Bridge server

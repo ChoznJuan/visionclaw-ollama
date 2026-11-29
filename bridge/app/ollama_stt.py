@@ -30,7 +30,7 @@ async def transcribe_pcm(audio_bytes: bytes, sample_rate: int = 16000) -> str:
 
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(
-            f"{settings.speaches_url}/v1/audio/transcriptions",
+            f"{settings.speaches_url_local}/v1/audio/transcriptions",
             files={"file": ("audio.wav", wav_bytes, "audio/wav")},
             data={"model": settings.speaches_stt_model, "response_format": "json"},
         )
@@ -44,9 +44,9 @@ async def synthesize_speech(text: str) -> bytes:
     Synthesize text to PCM audio bytes (mono, output sample rate).
     Returns raw PCM bytes (no WAV header — Gemini protocol wants raw PCM).
     """
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with httpx.AsyncClient(timeout=60) as client:
         resp = await client.post(
-            f"{settings.speaches_url}/v1/audio/speech",
+            f"{settings.tts_url}/v1/audio/speech",
             json={
                 "model": settings.speaches_tts_model,
                 "input": text,
