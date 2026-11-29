@@ -65,6 +65,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,6 +93,16 @@ class StreamViewModel(
   private var stream: Stream? = null
   private var sessionStateJob: Job? = null
   private var sessionErrorJob: Job? = null
+
+  // -- StreamError.internalError retry (meta-wearables-dat-ios issue #214) --
+  // The SDK's "can continue regardless" internalError still tears the stream to
+  // STOPPED. Guidance: treat the state as truth, re-add a fresh Camera on the same
+  // session with backoff, and only give up after exceeding the budget.
+  private val maxStreamRetries = 4
+  private val retryDelayMs = 1_800L
+  private var attachAttempts = 0
+  private var reattachScheduled = false
+  @Volatile private var userStopped = false
   private var videoJob: Job? = null
   private var streamStateJob: Job? = null
   private var streamErrorJob: Job? = null
@@ -125,6 +136,8 @@ class StreamViewModel(
   /** Creates and starts a [DeviceSession], then attaches the camera stream once it is STARTED. */
   fun startStream() {
     if (session != null || camera != null || stream != null) return
+    attachAttempts = 0
+    userStopped = false
     if (uiState.value.streamingMode == StreamingMode.PHONE) {
       // Phone camera mode owns the preview; a glasses stream would fight it for the seams.
       Log.w(TAG, "Ignoring startStream while phone camera mode is active")
@@ -203,6 +216,37 @@ class StreamViewModel(
 
   // MARK: - Lifecycle step 2: camera + stream
 
+  /** Schedules a fresh addCamera on the live session after a short backoff (idempotent). */
+  private fun scheduleReattach() {
+    if (reattachScheduled || userStopped) return
+    if (attachAttempts >= maxStreamRetries || session == null) {
+      Log.e(TAG, "Gave up re-attaching after $attachAttempts attempts")
+      wearablesViewModel.setRecentError(
+          "Stream failed after $attachAttempts retries (unspecified internalError). Check glasses are worn/on, then try again.")
+      stopStream()
+      wearablesViewModel.navigateToDeviceSelection()
+      return
+    }
+    reattachScheduled = true
+    viewModelScope.launch {
+      delay(retryDelayMs)
+      reattachScheduled = false
+      if (!userStopped && session != null) {
+        attachAttempts += 1
+        wearablesViewModel.setRecentError(
+            "Restarting glasses stream (attempt $attachAttempts/$maxStreamRetries)...")
+        attachCamera()
+      }
+    }
+  }
+
+  private fun cancelSessionJobs() {
+    sessionStateJob?.cancel()
+    sessionStateJob = null
+    sessionErrorJob?.cancel()
+    sessionErrorJob = null
+  }
+
   /** Attaches the consolidated [Camera] capability and starts its [Stream]. */
   private fun attachCamera() {
     val current = session ?: return
@@ -228,7 +272,10 @@ class StreamViewModel(
           addedStream
               .start()
               .onFailure { error, _ ->
-                Log.e(TAG, "Failed to start stream: ${error.description}")
+                Log.e(TAG, "Failed to start stream: ${error.description} (attempt ${attachAttempts + 1})")
+                // internalError tears the state to STOPPED right after this; whichever
+                // notices first (state collector or here) triggers the retry — idempotent.
+                scheduleReattach()
                           wearablesViewModel.setRecentError(
               listOfNotNull(
                       error::class.simpleName,
@@ -241,6 +288,7 @@ class StreamViewModel(
         }
         .onFailure { error, _ ->
           Log.e(TAG, "Failed to add camera: ${error.description}")
+          scheduleReattach()
                     wearablesViewModel.setRecentError(
               listOfNotNull(
                       error::class.simpleName,
@@ -262,8 +310,17 @@ class StreamViewModel(
             // Terminal stream states converge teardown (state replays on subscribe, so guard
             // with the camera ref).
             if ((state == StreamState.STOPPED || state == StreamState.CLOSED) && camera != null) {
-              stopStream()
-              wearablesViewModel.navigateToDeviceSelection()
+              // The SDK's internalError "can continue regardless" still lands here: keep the
+              // session and re-add a fresh camera with backoff, instead of nuking everything.
+              val keepSession = !userStopped && attachAttempts < maxStreamRetries &&
+                  session?.state?.value == DeviceSessionState.STARTED
+              if (keepSession) {
+                clearStreamResources()
+                scheduleReattach()
+              } else {
+                stopStream()
+                wearablesViewModel.navigateToDeviceSelection()
+              }
             }
           }
         }
@@ -305,12 +362,18 @@ class StreamViewModel(
   // MARK: - Teardown
 
   fun stopStream() {
+    userStopped = true
     // Stop foreground service
     StreamingService.stop(getApplication())
 
+    reattachScheduled = false
     clearStreamResources()
     phoneCameraManager?.stop()
     phoneCameraManager = null
+    // Full stop = the user (or a dead session) asked for it: end the session too.
+    cancelSessionJobs()
+    session?.stop()
+    session = null
     _uiState.value = INITIAL_STATE
   }
 
@@ -337,8 +400,6 @@ class StreamViewModel(
     sessionStateJob = null
     sessionErrorJob?.cancel()
     sessionErrorJob = null
-    session?.stop()
-    session = null
   }
 
   /**
