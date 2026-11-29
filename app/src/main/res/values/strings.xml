@@ -54,4 +54,9 @@
     <string name="getting_started_tip_led" description="Tip about capture LED">The capture LED lets others know when you\'re capturing content or going live.</string>
     <string name="getting_started_tip_photo" description="Tip about photo capture">Capture photos by tapping the camera button.</string>
     <string name="getting_started_continue" description="Continue button">Continue</string>
+
+    <!-- mwdat 1.1 error / mock strings -->
+    <string name="mock_device_name" description="Display name for a paired mock device">Mock glasses</string>
+    <string name="error_device_update_required" description="Error shown when a connected device needs a firmware update"><xliff:g id="device_name">%1$s</xliff:g> needs an update to work with this app.</string>
+    <string name="error_permissions_required" description="Error shown when required Android permissions are denied">Allow Bluetooth, Bluetooth connect and internet permissions.</string>
 </resources>

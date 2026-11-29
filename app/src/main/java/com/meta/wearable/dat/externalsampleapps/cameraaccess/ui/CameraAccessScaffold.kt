@@ -72,9 +72,9 @@ fun CameraAccessScaffold(
 
   // Observe camera permission errors and show snackbar
   LaunchedEffect(uiState.recentError) {
-    uiState.recentError?.let { errorMessage ->
-      snackbarHostState.showSnackbar(errorMessage)
-      viewModel.clearCameraPermissionError()
+    uiState.recentError?.let { recentError ->
+      snackbarHostState.showSnackbar(recentError.message)
+      viewModel.clearRecentError(recentError.id)
     }
   }
 

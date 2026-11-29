@@ -34,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,9 @@ fun MockDeviceKitScreen(
     viewModel: MockDeviceKitViewModel = viewModel(LocalActivity.current as ComponentActivity),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+  // mwdat 1.1: MockDeviceKit must be enabled explicitly before pairGlasses() will work.
+  LaunchedEffect(Unit) { viewModel.enable() }
 
   Column(
       modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -92,7 +96,7 @@ fun MockDeviceKitScreen(
         ActionButton(
             modifier = Modifier.fillMaxWidth(),
             text = stringResource(R.string.pair_rayban_meta),
-            onClick = { viewModel.pairRaybanMeta() },
+            onClick = { viewModel.pairGlasses() },
             enabled = uiState.pairedDevices.size < 3,
         )
       }

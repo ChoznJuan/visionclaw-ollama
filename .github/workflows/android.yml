@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, "dat-1*" ]
   workflow_dispatch:
 
 jobs:
@@ -21,11 +21,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # mwdat ships on Maven Central — no GPR credentials needed.
       - name: Build with Gradle
         run: ./gradlew assembleDebug
-        env:
-          GPR_USER: ${{ github.actor }}
-          GPR_TOKEN: ${{ secrets.GH_PAT }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

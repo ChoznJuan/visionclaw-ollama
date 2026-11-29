@@ -23,10 +23,11 @@ import androidx.lifecycle.viewModelScope
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.AutoDeviceSelector
 import com.meta.wearable.dat.core.selectors.DeviceSelector
+import com.meta.wearable.dat.core.types.DeviceCompatibility
 import com.meta.wearable.dat.core.types.DeviceIdentifier
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
-import com.meta.wearable.dat.core.types.RegistrationState
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.R
 import com.meta.wearable.dat.mockdevice.MockDeviceKit
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Job
@@ -36,50 +37,42 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class WearablesViewModel(application: Application) : AndroidViewModel(application) {
-  companion object {
-    private const val TAG = "WearablesViewModel"
-  }
-
+class WearablesViewModel(private val application: Application) : AndroidViewModel(application) {
   private val _uiState = MutableStateFlow(WearablesUiState())
   val uiState: StateFlow<WearablesUiState> = _uiState.asStateFlow()
 
-  // AutoDeviceSelector automatically selects the first available wearable device
-  val deviceSelector: DeviceSelector = AutoDeviceSelector()
+  // AutoDeviceSelector automatically selects the first available wearable device.
+  val deviceSelector: DeviceSelector by lazy { AutoDeviceSelector() }
   private var deviceSelectorJob: Job? = null
 
   private var monitoringStarted = false
+  private var recentErrorId = 0L
   private val deviceMonitoringJobs = mutableMapOf<DeviceIdentifier, Job>()
+  private val deviceCompatibility = mutableMapOf<DeviceIdentifier, DeviceCompatibility>()
 
-  fun startMonitoring() {
+  private fun startMonitoring() {
     if (monitoringStarted) {
       return
     }
     monitoringStarted = true
 
     // Monitor device selector for active device
-    deviceSelectorJob =
-        viewModelScope.launch {
-          deviceSelector.activeDevice(Wearables.devices).collect { device ->
-            _uiState.update { it.copy(hasActiveDevice = device != null) }
-          }
-        }
+    deviceSelectorJob = viewModelScope.launch {
+      deviceSelector.activeDeviceFlow().collect { device ->
+        _uiState.update { it.copy(hasActiveDevice = device != null) }
+      }
+    }
 
     // This allows the app to react to registration changes (registered, unregistered, etc.)
     viewModelScope.launch {
       Wearables.registrationState.collect { value ->
-        val previousState = _uiState.value.registrationState
-        val showGettingStartedSheet =
-            value is RegistrationState.Registered && previousState is RegistrationState.Registering
-        _uiState.update {
-          it.copy(registrationState = value, isGettingStartedSheetVisible = showGettingStartedSheet)
-        }
+        _uiState.update { it.copy(registrationState = value) }
       }
     }
     // This automatically updates when devices are discovered, connected, or disconnected
     viewModelScope.launch {
       Wearables.devices.collect { value ->
-        val hasMockDevices = MockDeviceKit.getInstance(getApplication()).pairedDevices.isNotEmpty()
+        val hasMockDevices = MockDeviceKit.getInstance(application).pairedDevices.isNotEmpty()
         _uiState.update {
           it.copy(devices = value.toList().toImmutableList(), hasMockDevices = hasMockDevices)
         }
@@ -95,23 +88,23 @@ class WearablesViewModel(application: Application) : AndroidViewModel(applicatio
     removedDevices.forEach { deviceId ->
       deviceMonitoringJobs[deviceId]?.cancel()
       deviceMonitoringJobs.remove(deviceId)
+      deviceCompatibility.remove(deviceId)
     }
+    updateFirmwareUpdateRequired()
 
     // Start monitoring jobs only for new devices (not already being monitored)
     val newDevices = devices - deviceMonitoringJobs.keys
     newDevices.forEach { deviceId ->
-      val job =
-          viewModelScope.launch {
-            Wearables.devicesMetadata[deviceId]?.collect { metadata ->
-              if (
-                  metadata.compatibility ==
-                      com.meta.wearable.dat.core.types.DeviceCompatibility.DEVICE_UPDATE_REQUIRED
-              ) {
-                val deviceName = metadata.name.ifEmpty { deviceId }
-                setRecentError("Device '$deviceName' requires an update to work with this app")
-              }
-            }
+      val job = viewModelScope.launch {
+        Wearables.devicesMetadata[deviceId]?.collect { metadata ->
+          deviceCompatibility[deviceId] = metadata.compatibility
+          updateFirmwareUpdateRequired()
+          if (metadata.compatibility == DeviceCompatibility.DEVICE_UPDATE_REQUIRED) {
+            val deviceName = metadata.name.ifEmpty { deviceId }
+            setRecentError(application.getString(R.string.error_device_update_required, deviceName))
           }
+        }
+      }
       deviceMonitoringJobs[deviceId] = job
     }
   }
@@ -123,6 +116,22 @@ class WearablesViewModel(application: Application) : AndroidViewModel(applicatio
   fun startUnregistration(activity: Activity) {
     Wearables.startUnregistration(activity)
   }
+
+  fun openFirmwareUpdate(activity: Activity) {
+    Wearables.openFirmwareUpdate(activity).onFailure { error, _ ->
+      setRecentError(error.description)
+    }
+  }
+
+  fun openDATGlassesAppUpdate(activity: Activity): Boolean {
+    val result = Wearables.openDATGlassesAppUpdate(activity)
+    result.onFailure { error, _ ->
+      setRecentError(error.getLocalizedDescription(application))
+    }
+    return result.isSuccess
+  }
+
+  // -- VisionClaw navigation and screen-state extras --
 
   fun navigateToStreaming(onRequestWearablesPermission: suspend (Permission) -> PermissionStatus) {
     viewModelScope.launch {
@@ -144,11 +153,11 @@ class WearablesViewModel(application: Application) : AndroidViewModel(applicatio
       // Request permission
       val requestedPermissionStatus = onRequestWearablesPermission(permission)
       when (requestedPermissionStatus) {
-        PermissionStatus.Denied -> {
-          setRecentError("Permission denied")
-        }
         PermissionStatus.Granted -> {
           _uiState.update { it.copy(isStreaming = true) }
+        }
+        PermissionStatus.Denied -> {
+          setRecentError("Permission denied")
         }
       }
     }
@@ -170,22 +179,6 @@ class WearablesViewModel(application: Application) : AndroidViewModel(applicatio
     _uiState.update { it.copy(isSettingsVisible = false) }
   }
 
-  fun showDebugMenu() {
-    _uiState.update { it.copy(isDebugMenuVisible = true) }
-  }
-
-  fun hideDebugMenu() {
-    _uiState.update { it.copy(isDebugMenuVisible = false) }
-  }
-
-  fun clearCameraPermissionError() {
-    _uiState.update { it.copy(recentError = null) }
-  }
-
-  fun setRecentError(error: String) {
-    _uiState.update { it.copy(recentError = error) }
-  }
-
   fun showGettingStartedSheet() {
     _uiState.update { it.copy(isGettingStartedSheetVisible = true) }
   }
@@ -194,11 +187,47 @@ class WearablesViewModel(application: Application) : AndroidViewModel(applicatio
     _uiState.update { it.copy(isGettingStartedSheetVisible = false) }
   }
 
+  fun showDebugMenu() {
+    _uiState.update { it.copy(isDebugMenuVisible = true) }
+  }
+
+  fun hideDebugMenu() {
+    _uiState.update { it.copy(isDebugMenuVisible = false) }
+  }
+
+  fun clearRecentError(errorId: Long) {
+    _uiState.update { state ->
+      if (state.recentError?.id == errorId) state.copy(recentError = null) else state
+    }
+  }
+
+  internal fun setRecentError(error: String) {
+    recentErrorId += 1
+    _uiState.update { it.copy(recentError = RecentError(recentErrorId, error)) }
+  }
+
+  fun onPermissionsResult(permissionsResult: Map<String, Boolean>, onAllGranted: () -> Unit) {
+    val granted = permissionsResult.entries.all { it.value }
+    _uiState.update { it.copy(canRegister = granted) }
+    if (granted) {
+      onAllGranted()
+      startMonitoring()
+    } else {
+      setRecentError(application.getString(R.string.error_permissions_required))
+    }
+  }
+
   override fun onCleared() {
     super.onCleared()
     // Cancel all device monitoring jobs when ViewModel is cleared
     deviceMonitoringJobs.values.forEach { it.cancel() }
     deviceMonitoringJobs.clear()
     deviceSelectorJob?.cancel()
+  }
+
+  private fun updateFirmwareUpdateRequired() {
+    val isRequired =
+        deviceCompatibility.values.any { it == DeviceCompatibility.DEVICE_UPDATE_REQUIRED }
+    _uiState.update { it.copy(isFirmwareUpdateRequired = isRequired) }
   }
 }
