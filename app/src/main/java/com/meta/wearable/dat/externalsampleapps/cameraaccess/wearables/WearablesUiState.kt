@@ -25,6 +25,7 @@ data class RecentError(
 
 data class WearablesUiState(
     val registrationState: RegistrationState = RegistrationState.UNAVAILABLE,
+    val deviceDiag: String = "",
     val devices: ImmutableList<DeviceIdentifier> = persistentListOf(),
     val recentError: RecentError? = null,
     val hasActiveDevice: Boolean = false,

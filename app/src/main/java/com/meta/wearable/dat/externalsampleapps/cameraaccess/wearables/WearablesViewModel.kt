@@ -99,6 +99,14 @@ class WearablesViewModel(private val application: Application) : AndroidViewMode
         Wearables.devicesMetadata[deviceId]?.collect { metadata ->
           deviceCompatibility[deviceId] = metadata.compatibility
           updateFirmwareUpdateRequired()
+          // Live glasses state for the on-screen diagnosis row
+          _uiState.update {
+            it.copy(
+                deviceDiag =
+                    "compat=${metadata.compatibility} battery=${metadata.batteryLevel} "
+                +   "thermal=${metadata.thermalLevel} hinge=${metadata.hingeState} don=${metadata.donState}",
+            )
+          }
           if (metadata.compatibility == DeviceCompatibility.DEVICE_UPDATE_REQUIRED) {
             val deviceName = metadata.name.ifEmpty { deviceId }
             setRecentError(application.getString(R.string.error_device_update_required, deviceName))

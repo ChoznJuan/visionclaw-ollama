@@ -181,6 +181,27 @@ fun NonStreamScreen(
           }
         }
 
+        // Live glasses state (DAT 1.1 device metadata) for quick diagnosis
+        if (uiState.deviceDiag.isNotBlank()) {
+          Text(
+              text = uiState.deviceDiag,
+              style = MaterialTheme.typography.bodySmall,
+              color = Color.White.copy(alpha = 0.6f),
+              modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        // Open the Meta AI "App Connections" page to update the DAT runtime on the glasses
+        SwitchButton(
+            label = "Glasses app update",
+            onClick = {
+              val ok = activity?.let { viewModel.openDATGlassesAppUpdate(it) } ?: false
+              if (!ok) {
+                Toast.makeText(context, "Could not open update page (registration needed?)", Toast.LENGTH_SHORT).show()
+              }
+            },
+        )
+
         // Start Streaming Button (glasses)
         SwitchButton(
             label = stringResource(R.string.stream_button_title),
