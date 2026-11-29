@@ -131,6 +131,16 @@ class StreamViewModel(
       return
     }
 
+    // Gate: 1.1 refuses createSession unless the app is registered; name it clearly.
+    val regState = wearablesViewModel.uiState.value.registrationState
+    if (regState != com.meta.wearable.dat.core.types.RegistrationState.REGISTERED) {
+      Log.e(TAG, "startStream blocked: registrationState=$regState")
+      wearablesViewModel.setRecentError(
+          "Glasses app not registered (state=$regState). Go back and tap Connect; Developer Mode must be ON in the Meta AI app.")
+      stopStream()
+      return
+    }
+
     // Start foreground service to keep streaming alive in background / screen locked
     StreamingService.start(getApplication())
     _uiState.update { it.copy(streamingMode = StreamingMode.GLASSES, streamState = StreamState.STARTING) }
@@ -148,9 +158,16 @@ class StreamViewModel(
         .onFailure { error, _ ->
           Log.e(TAG, "Failed to create device session: ${error.description}")
           stopStream()
-          wearablesViewModel.setRecentError(error.getLocalizedDescription(getApplication()))
+                    wearablesViewModel.setRecentError(
+              listOfNotNull(
+                      error::class.simpleName,
+                      error.description.takeIf { it.isNotBlank() },
+                      error.getLocalizedDescription(getApplication()).takeIf { it.isNotBlank() },
+                  )
+                  .filterNotNull().distinct().joinToString(" — "))
         }
   }
+
 
   private fun observeSession(created: DeviceSession) {
     sessionStateJob =
@@ -173,7 +190,13 @@ class StreamViewModel(
         viewModelScope.launch {
           created.errors.collect { error ->
             Log.e(TAG, "Session error: ${error.description}")
-            wearablesViewModel.setRecentError(error.getLocalizedDescription(getApplication()))
+                      wearablesViewModel.setRecentError(
+              listOfNotNull(
+                      error::class.simpleName,
+                      error.description.takeIf { it.isNotBlank() },
+                      error.getLocalizedDescription(getApplication()).takeIf { it.isNotBlank() },
+                  )
+                  .filterNotNull().distinct().joinToString(" — "))
           }
         }
   }
@@ -206,13 +229,25 @@ class StreamViewModel(
               .start()
               .onFailure { error, _ ->
                 Log.e(TAG, "Failed to start stream: ${error.description}")
-                wearablesViewModel.setRecentError(error.getLocalizedDescription(getApplication()))
+                          wearablesViewModel.setRecentError(
+              listOfNotNull(
+                      error::class.simpleName,
+                      error.description.takeIf { it.isNotBlank() },
+                      error.getLocalizedDescription(getApplication()).takeIf { it.isNotBlank() },
+                  )
+                  .filterNotNull().distinct().joinToString(" — "))
                 clearStreamResources()
               }
         }
         .onFailure { error, _ ->
           Log.e(TAG, "Failed to add camera: ${error.description}")
-          wearablesViewModel.setRecentError(error.getLocalizedDescription(getApplication()))
+                    wearablesViewModel.setRecentError(
+              listOfNotNull(
+                      error::class.simpleName,
+                      error.description.takeIf { it.isNotBlank() },
+                      error.getLocalizedDescription(getApplication()).takeIf { it.isNotBlank() },
+                  )
+                  .filterNotNull().distinct().joinToString(" — "))
           clearStreamResources()
         }
   }
@@ -236,7 +271,13 @@ class StreamViewModel(
         viewModelScope.launch {
           addedStream.errorStream.collect { error ->
             Log.e(TAG, "Stream error: ${error.description}")
-            wearablesViewModel.setRecentError(error.getLocalizedDescription(getApplication()))
+                      wearablesViewModel.setRecentError(
+              listOfNotNull(
+                      error::class.simpleName,
+                      error.description.takeIf { it.isNotBlank() },
+                      error.getLocalizedDescription(getApplication()).takeIf { it.isNotBlank() },
+                  )
+                  .filterNotNull().distinct().joinToString(" — "))
           }
         }
   }
