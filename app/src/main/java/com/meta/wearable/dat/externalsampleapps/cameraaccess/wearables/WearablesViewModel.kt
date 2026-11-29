@@ -146,26 +146,36 @@ class WearablesViewModel(private val application: Application) : AndroidViewMode
       val permission = Permission.CAMERA // Camera permission is required for streaming
       val result = Wearables.checkPermissionStatus(permission)
 
-      // Handle the result
+      // Handle the result — LOG the DAT permission state, it explains instant stream failures
       result.onFailure { error, _ ->
+        android.util.Log.e("WearablesViewModel", "DAT camera permission CHECK failed: ${error.description}")
         setRecentError("Permission check error: ${error.description}")
         return@launch
       }
 
       val permissionStatus = result.getOrNull()
+      android.util.Log.w(
+          "WearablesViewModel",
+          "DAT camera permission status: $permissionStatus (denied => stream.start() will be rejected instantly)",
+      )
+      _uiState.update { it.copy(deviceDiag = "DAT camera permission: $permissionStatus") }
       if (permissionStatus == PermissionStatus.Granted) {
         _uiState.update { it.copy(isStreaming = true) }
         return@launch
       }
 
-      // Request permission
+      // Request permission — this opens the Meta AI app; WITHOUT granting, glasses camera
+      // stays locked and every stream start fails with 'Unspecified error'.
+      android.util.Log.w("WearablesViewModel", "Requesting DAT CAMERA permission via Meta AI flow...")
       val requestedPermissionStatus = onRequestWearablesPermission(permission)
+      android.util.Log.w("WearablesViewModel", "DAT camera permission REQUEST result: $requestedPermissionStatus")
       when (requestedPermissionStatus) {
         PermissionStatus.Granted -> {
           _uiState.update { it.copy(isStreaming = true) }
         }
         PermissionStatus.Denied -> {
-          setRecentError("Permission denied")
+          setRecentError(
+              "Glasses camera permission DENIED in Meta AI. Open Meta AI > App Connections > VisionClaw and allow camera.")
         }
       }
     }
